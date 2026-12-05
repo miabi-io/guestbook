@@ -310,7 +310,7 @@ docker build --build-arg VERSION=2.0.0 -t miabi/guestbook:2.0.0 .
 
 [`deploy/guestbook.yaml`](deploy/guestbook.yaml) declares the whole setup: a managed Postgres, a
 managed Redis, a generated `ADMIN_TOKEN`, the app with its public port and private metrics port,
-and an hourly `cleanup` job.
+a `guestbook-migrate` job that runs before each release, and an hourly `cleanup` job.
 
 ```bash
 miabi apply -f deploy/guestbook.yaml --dry-run   # read the plan
@@ -331,4 +331,11 @@ Read the admin token from the workspace's **Secrets** (`guestbook-admin-token`).
 6. **Optional:** add `ADMIN_TOKEN` as a secret, scale replicas, and attach a
    managed Redis with the `REDIS` prefix. See [`DEMO.md`](DEMO.md).
 
-The app migrates its schema on first boot, so there is no separate release step.
+**Migrations before each release** (Miabi 1.10.32+). `guestbook-migrate` is a `kind: Job` with
+`runPolicy: beforeRelease`: every deploy runs `guestbook migrate` in the new image before the new
+release starts. If it fails, the deploy fails and the running release keeps serving, instead of new
+code starting against a schema it can't use. The deployment's **Pre-release** runs show its output.
+By hand, set the app's **Settings → Pre-release command** to `migrate`, with a timeout.
+
+The server also migrates on boot, so local runs and Compose need no extra step; with the job in
+place, that boot-time migration finds nothing left to do.

@@ -129,6 +129,7 @@
       letter-spacing: 0.02em; color: var(--text); }
     .clock-meta { font-size: 12px; color: var(--muted); text-align: right; line-height: 1.6; }
     .clock-meta b { color: var(--text); font-weight: 600; }
+    .clock-meta .nb { white-space: nowrap; }
     .clock.stale { opacity: .5; }
 
     form.compose { padding: 20px; box-shadow: var(--shadow); margin-bottom: 14px; }
@@ -608,7 +609,7 @@
       if (host) bits.push(`host <b>${esc(host)}</b>`);
       if (node) bits.push(`node <b>${esc(node)}</b>`);
       if (slot) bits.push(`replica <b>${esc(slot)}</b>`);
-      $('clockMeta').innerHTML = bits.join(' · ') || 'live';
+      $('clockMeta').innerHTML = bits.map((b) => `<span class="nb">${b}</span>`).join(' · ') || 'live';
       $('clock').classList.remove('stale');
       // If ticks stop (server gone / tab backgrounded), dim the card.
       clearTimeout(clockStaleTimer);
