@@ -71,7 +71,7 @@ func (m *Metrics) Watch(h *Handler) {
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name:        "guestbook_build_info",
 			Help:        "Always 1; the labels say which build and replica is answering.",
-			ConstLabels: prometheus.Labels{"version": h.version, "host": h.host, "db": h.dbDriver, "broker": h.broker.Mode()},
+			ConstLabels: prometheus.Labels{"version": h.version, "host": h.host, "db": h.dbDriver, "broker": h.broker.Mode(), "release": h.miabi["MIABI_RELEASE"]},
 		}, func() float64 { return 1 }),
 		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 			Name: "guestbook_sse_clients",

@@ -27,8 +27,8 @@ COPY --from=build /out/guestbook /app/guestbook
 COPY --from=build --chown=nonroot:nonroot /data /data
 VOLUME ["/data"]
 
-ENV PORT=8080 \
-    METRICS_PORT=9090 \
+# No PORT here: it would hide MIABI_PORT, the primary port Miabi routes to. The app defaults to 8080.
+ENV METRICS_PORT=9090 \
     DB_PATH=/data/guestbook.db
 EXPOSE 8080 9090
 

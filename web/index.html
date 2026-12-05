@@ -599,12 +599,15 @@
 
     // ---- live server clock (v2) --------------------------------------------
     let clockStaleTimer;
-    function showTime({ time, version, host }) {
+    function showTime({ time, version, host, release, node, slot }) {
       const d = new Date(time);
       $('clockTime').textContent = isNaN(d) ? time : d.toLocaleTimeString();
       const bits = [];
       if (version) bits.push(`<b>v${esc(version)}</b>`);
+      if (release) bits.push(`release <b>${esc(release)}</b>`);
       if (host) bits.push(`host <b>${esc(host)}</b>`);
+      if (node) bits.push(`node <b>${esc(node)}</b>`);
+      if (slot) bits.push(`replica <b>${esc(slot)}</b>`);
       $('clockMeta').innerHTML = bits.join(' · ') || 'live';
       $('clock').classList.remove('stale');
       // If ticks stop (server gone / tab backgrounded), dim the card.
