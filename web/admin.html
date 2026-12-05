@@ -179,7 +179,8 @@
       color: white; padding: 11px 18px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .toast.err { background: var(--danger); }
-  </style>
+      .placement { font-size: 11px; color: var(--muted); white-space: nowrap; margin-top: 2px; }
+</style>
 </head>
 <body>
   <div class="wrap">
@@ -237,7 +238,7 @@
               <h2>Replicas</h2>
               <p class="hint" id="replicaHint"></p>
               <table>
-                <thead><tr><th>Host</th><th>Version</th><th title="Miabi release, node and replica slot">Release · node</th><th>Clients</th><th title="HTTP requests answered since this replica started — a rollout resets them one at a time">Requests</th><th>Seen</th></tr></thead>
+                <thead><tr><th>Host</th><th>Version</th><th>Clients</th><th title="HTTP requests answered since this replica started — a rollout resets them one at a time">Requests</th><th>Seen</th></tr></thead>
                 <tbody id="replicaRows"></tbody>
               </table>
             </div>
@@ -480,9 +481,8 @@
         : 'In-process broker: only this replica is visible. Attach Redis (<code>REDIS_URL</code>) to share live updates across replicas.';
       $('replicaRows').innerHTML = replicas.map((r) => `
         <tr class="${r.host === rt.host ? 'me' : ''}">
-          <td class="mono">${esc(r.host)}</td>
+          <td class="mono">${esc(r.host)}${r.release || r.node ? `<div class="placement" title="Miabi release · node · replica slot">${placementLabel(r)}</div>` : ''}</td>
           <td><span class="ver" style="background:hsl(${hueFor(r.version)} 70% 52%);font-size:11px;padding:2px 8px">v${esc(r.version)}</span></td>
-          <td class="mono">${placementLabel(r)}</td>
           <td>${r.online}</td>
           <td>${r.requests ?? '–'}</td>
           <td>${ago(r.seen)}</td>

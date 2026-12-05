@@ -58,7 +58,7 @@ func main() {
 			return err
 		}
 		defer func() { _ = store.Close() }()
-		logger.Info("migrations applied", "db", dbDisplayName(cfg.DBDriver))
+		logger.Info("migrations applied", "db", dbDisplayName(cfg.DBDriver), "release", cfg.Miabi["MIABI_RELEASE"])
 		return nil
 	})
 

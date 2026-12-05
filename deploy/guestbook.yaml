@@ -1,5 +1,5 @@
 # The guestbook with a managed Postgres, a managed Redis for live updates across replicas, a
-# generated admin token and an hourly cleanup job. Deploy with:
+# generated admin token, migrations before each release and an hourly cleanup job. Deploy with:
 #   miabi apply -f deploy/guestbook.yaml
 apiVersion: miabi.io/v1
 kind: Database
@@ -31,7 +31,7 @@ metadata:
   name: guestbook
 spec:
   image: miabi/guestbook
-  tag: "3.3.0"
+  tag: "3.4.0"
   externalLabel: guestbook
   ports:
     - name: http
@@ -59,6 +59,18 @@ spec:
   resources:
     memory: 256Mi
     cpu: "0.5"
+---
+apiVersion: miabi.io/v1
+kind: Job
+metadata:
+  name: guestbook-migrate
+spec:
+  app: guestbook
+  command: ["migrate"]
+  runPolicy: beforeRelease        # in each deploy's new image; a failure stops the deploy and the old release keeps serving
+  timeoutSeconds: 120
+  backoffLimit: 1
+  historyLimit: 10
 ---
 apiVersion: miabi.io/v1
 kind: CronJob
