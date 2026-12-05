@@ -22,7 +22,8 @@ import (
 //   - "presence" → Online/Replicas/Visitors are set (connected clients or active
 //     visitor identities changed)
 //   - "tick"     → Time/Version/Host are set (live server clock; new in v2),
-//     plus Visitors (active identities; new in v3)
+//     plus Visitors (active identities; new in v3) and, on Miabi, the
+//     Release/Node/Slot this replica runs as
 type Event struct {
 	Type     string    `json:"type"`
 	Entry    *Entry    `json:"entry,omitempty"`
@@ -36,6 +37,7 @@ type Event struct {
 	Time     string    `json:"time,omitempty"`
 	Version  string    `json:"version,omitempty"`
 	Host     string    `json:"host,omitempty"`
+	Placement
 }
 
 // Replica describes one running instance of the app and its SSE clients.
@@ -48,6 +50,7 @@ type Replica struct {
 	Online   int       `json:"online"`
 	Requests int64     `json:"requests"`
 	Seen     time.Time `json:"seen"`
+	Placement
 }
 
 const (
@@ -69,6 +72,7 @@ type Broker struct {
 	subs map[chan Event]struct{}
 
 	host, version string
+	placement     Placement
 	rdb           *redis.Client
 	dirty         chan struct{}
 	requests      func() int64
@@ -224,7 +228,7 @@ func (b *Broker) self() Replica {
 	if b.requests != nil {
 		reqs = b.requests()
 	}
-	return Replica{Host: b.host, Version: b.version, Online: b.localCount(), Requests: reqs, Seen: time.Now().UTC()}
+	return Replica{Host: b.host, Version: b.version, Online: b.localCount(), Requests: reqs, Seen: time.Now().UTC(), Placement: b.placement}
 }
 
 func (b *Broker) localCount() int {

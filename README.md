@@ -82,9 +82,9 @@ and keeps the container tiny.
 
 | Method   | Path                 | Description                        |
 |----------|----------------------|------------------------------------|
-| `GET`    | `/healthz`           | Liveness/readiness (checks the DB), reports `version`, `host`, `redis`, `requests` |
-| `GET`    | `/api/info`          | App name, serving `version`, `host`, online count, active `visitors`, `broker` mode, `replicas` (with per-replica request counts), `requests`, reaction whitelist |
-| `GET`    | `/api/time`          | Current server time + `version` + `host` (v2 — canary probe) |
+| `GET`    | `/healthz`           | Liveness/readiness (checks the DB), reports `version`, `release`, `host`, `redis`, `requests` |
+| `GET`    | `/api/info`          | App name, serving `version`, `host`, online count, active `visitors`, `broker` mode, `replicas` (with per-replica request counts and Miabi placement), `requests`, reaction whitelist, `placement` and `miabi` (the [variables Miabi sets](#variables-miabi-sets)) |
+| `GET`    | `/api/time`          | Current server time + `version` + `host`, and on Miabi `release`, `node`, `slot` (v2 — canary probe) |
 | `GET`    | `/api/settings`      | Public wall settings: `signing_paused`, `banner`, `theme` |
 | `GET`    | `/api/me`            | The caller's visitor identity: id, remembered name, signature count, first seen |
 | `GET`    | `/api/entries`       | Visible entries (pinned first) with reaction tallies + total; paginated via `?limit=&offset=` |
@@ -167,9 +167,9 @@ fresh identity on their next request.
 
 | Variable       | Default          | Purpose                                   |
 |----------------|------------------|-------------------------------------------|
-| `PORT`         | `8080`           | HTTP listen port                          |
+| `PORT`         | `MIABI_PORT`, else `8080` | HTTP listen port                 |
 | `APP_NAME`     | `Miabi Guestbook`| Display name in the UI / health payload   |
-| `APP_VERSION`  | build version    | Overrides the version shown in the UI / `/api/info`. Defaults to the value baked at build time (`-ldflags "-X main.version=…"`, or the `VERSION` build-arg). |
+| `APP_VERSION`  | build version    | Overrides the version shown in the UI / `/api/info`. Defaults to the value baked at build time (`-ldflags "-X main.version=…"`, or the `VERSION` build-arg); an image built without one (`dev`) shows `MIABI_VERSION` instead. |
 | `SEED`         | `true`           | Seed sample entries on first run (empty table only) |
 | `DB_DRIVER`    | _(auto)_         | `postgres` or `sqlite`. Unset → auto: Postgres when configured, else SQLite. |
 | `DB_PATH`      | `data/guestbook.db` (`/data/guestbook.db` in the image) | SQLite file path (or `:memory:`). Its parent dir is created on startup. The container stores it on the `/data` volume. |
@@ -190,6 +190,25 @@ fresh identity on their next request.
 > **On Miabi:** attach a managed database to the app and Miabi injects these
 > variables automatically — `DATABASE_URL` for the full DSN, plus the discrete
 > `DB_*` parts. You don't set them by hand.
+
+### Variables Miabi sets
+
+Since Miabi 1.10.32 every deploy also sets a group of `MIABI_*` variables
+([reference](https://miabi.io/docs/applications/environment-variables#variables-miabi-sets)).
+The guestbook reads them once at startup and uses them without any configuration:
+
+| Variable | What the guestbook does with it |
+|----------|---------------------------------|
+| `MIABI_PORT` | Listens on it when `PORT` is unset, so changing the app's primary port in Miabi just works. |
+| `MIABI_VERSION` | Shown as the version when the image was built without one, e.g. by a pipeline with a version policy. |
+| `MIABI_MEMORY_LIMIT_MB` | Sets Go's soft memory limit (`GOMEMLIMIT`) to 90% of it, so the garbage collector works harder before the container hits its limit. An explicit `GOMEMLIMIT` wins. |
+| `MIABI_RELEASE`, `MIABI_NODE` (or `MIABI_NODE_ID`), `MIABI_REPLICA` | Shown on the live clock card and in the admin replica table, so a rolling update or canary shows which release, node and replica slot answered. `release` is also a label on `guestbook_build_info`. |
+| `MIABI_APP_NAME`, `MIABI_WORKSPACE_NAME`, `MIABI_STACK`, `MIABI_COMMIT`, `MIABI_BRANCH`, `MIABI_LOCATION`, `MIABI_CPU_LIMIT`, `MIABI_PUBLIC_URL`, `MIABI_INTERNAL_URL`, … | Listed in the admin **This replica** panel. |
+
+`/api/info` returns them under `miabi` (plus a `placement` summary), and `/healthz` and
+`/api/time` carry the release. Only a fixed list of names is read, never every
+`MIABI_*` variable, because you may name your own secrets with that prefix. Outside
+Miabi none of this appears.
 
 ## Metrics
 

@@ -11,7 +11,13 @@ import goutils "github.com/jkaninda/go-utils"
 // which one serves each request.
 var version = "dev"
 
-// resolveVersion returns APP_VERSION when set, otherwise the build version.
-func resolveVersion() string {
-	return goutils.Env("APP_VERSION", version)
+// A pipeline build step gets no build args, so its image is "dev" and the version policy's MIABI_VERSION names it.
+func resolveVersion(m MiabiEnv) string {
+	if v := goutils.Env("APP_VERSION", ""); v != "" {
+		return v
+	}
+	if version == "dev" && m["MIABI_VERSION"] != "" {
+		return m["MIABI_VERSION"]
+	}
+	return version
 }

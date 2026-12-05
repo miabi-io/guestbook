@@ -99,14 +99,21 @@ func runServer(cmd *okapicli.Command, cfg Config) error {
 	}
 
 	host, _ := os.Hostname()
+	placement := cfg.Miabi.Placement()
+	memLimit := applyMemoryLimit(cfg)
+	if placement.Release != "" {
+		logger.Info("running on Miabi", "app", cfg.Miabi["MIABI_APP_NAME"], "release", placement.Release,
+			"node", placement.Node, "replica", placement.Slot, "go_memory_limit_mb", memLimit>>20)
+	}
 	broker := NewBroker(host, cfg.Version, nil)
+	broker.placement = placement
 	if cfg.RedisURL != "" {
 		if err := broker.UseRedis(cfg.RedisURL); err != nil {
 			return err
 		}
 	}
 	go broker.Run(ctx)
-	go publishTicks(ctx, broker, cfg.Version, host)
+	go publishTicks(ctx, broker, cfg.Version, host, placement)
 	logger.Info("live updates ready", "broker", broker.Mode())
 
 	var metrics *Metrics
@@ -120,6 +127,8 @@ func runServer(cmd *okapicli.Command, cfg Config) error {
 		appName:  cfg.AppName,
 		version:  cfg.Version,
 		host:     host,
+		miabi:    cfg.Miabi,
+		memLimit: memLimit,
 		dbDriver: cfg.DBDriver,
 		debug:    cfg.DebugEndpoints,
 		started:  time.Now(),
@@ -317,7 +326,7 @@ func openStore(cfg Config) (*Store, error) {
 // publishTicks sends each replica's own clock to its local clients once a
 // second, so under a canary rollout the clock card reveals which build served
 // you. Ticks stay local on purpose, even with Redis.
-func publishTicks(ctx context.Context, b *Broker, version, host string) {
+func publishTicks(ctx context.Context, b *Broker, version, host string, placement Placement) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -326,11 +335,12 @@ func publishTicks(ctx context.Context, b *Broker, version, host string) {
 			return
 		case now := <-t.C:
 			b.PublishLocal(Event{
-				Type:     "tick",
-				Time:     now.Format(time.RFC3339),
-				Version:  version,
-				Host:     host,
-				Visitors: b.visitorsActive(),
+				Type:      "tick",
+				Time:      now.Format(time.RFC3339),
+				Version:   version,
+				Host:      host,
+				Visitors:  b.visitorsActive(),
+				Placement: placement,
 			})
 		}
 	}
