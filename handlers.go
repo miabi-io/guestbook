@@ -22,6 +22,8 @@ type Handler struct {
 	appName  string
 	version  string
 	host     string
+	miabi    MiabiEnv
+	memLimit int64
 	dbDriver string
 	debug    bool
 	started  time.Time
@@ -38,10 +40,14 @@ type Handler struct {
 // the version and host so a canary viewer can see exactly which build/replica
 // answered.
 func (h *Handler) serverTime() okapi.M {
+	p := h.miabi.Placement()
 	return okapi.M{
 		"time":    time.Now().Format(time.RFC3339),
 		"version": h.version,
 		"host":    h.host,
+		"release": p.Release,
+		"node":    p.Node,
+		"slot":    p.Slot,
 	}
 }
 
@@ -80,6 +86,7 @@ func (h *Handler) Health(c *okapi.Context) error {
 		"redis":    h.broker.RedisStatus(c.Request().Context()),
 		"app":      h.appName,
 		"version":  h.version,
+		"release":  h.miabi["MIABI_RELEASE"],
 		"host":     h.host,
 		"requests": h.requests.Load(),
 	})
@@ -100,6 +107,8 @@ func (h *Handler) Info(c *okapi.Context) error {
 		"admin":     h.auth.Enabled(),
 		"reactions": ReactionEmojis(),
 		"visitors":  h.visitorsActive(c.Request().Context()),
+		"placement": h.miabi.Placement(),
+		"miabi":     h.miabi,
 	})
 }
 

@@ -30,15 +30,20 @@ type Config struct {
 
 	MetricsEnabled bool
 	MetricsPort    int
+
+	Miabi MiabiEnv
+	// GoMemLimitSet keeps an operator's GOMEMLIMIT over the limit derived from MIABI_MEMORY_LIMIT_MB.
+	GoMemLimitSet bool
 }
 
 // LoadConfig builds the Config from the environment.
 func LoadConfig() (Config, error) {
 	driver, dsn := resolveDatabase()
+	miabi := loadMiabiEnv()
 	cfg := Config{
-		Port:        goutils.EnvInt("PORT", 8080),
+		Port:        goutils.EnvInt("PORT", goutils.EnvInt("MIABI_PORT", 8080)),
 		AppName:     goutils.Env("APP_NAME", "Miabi Guestbook"),
-		Version:     resolveVersion(),
+		Version:     resolveVersion(miabi),
 		Seed:        goutils.Env("SEED", "true") == "true",
 		DBDriver:    driver,
 		DatabaseDSN: dsn,
@@ -50,6 +55,9 @@ func LoadConfig() (Config, error) {
 
 		MetricsEnabled: goutils.Env("METRICS_ENABLED", "true") != "false",
 		MetricsPort:    goutils.EnvInt("METRICS_PORT", 9090),
+
+		Miabi:         miabi,
+		GoMemLimitSet: goutils.Env("GOMEMLIMIT", "") != "",
 	}
 	if cfg.MetricsEnabled && cfg.MetricsPort == cfg.Port {
 		return cfg, fmt.Errorf("METRICS_PORT and PORT are both %d: give the metrics server its own port, or set METRICS_ENABLED=false", cfg.Port)

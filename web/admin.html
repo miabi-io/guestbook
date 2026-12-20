@@ -179,7 +179,8 @@
       color: white; padding: 11px 18px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .toast.err { background: var(--danger); }
-  </style>
+      .placement { font-size: 11px; color: var(--muted); white-space: nowrap; margin-top: 2px; }
+</style>
 </head>
 <body>
   <div class="wrap">
@@ -409,6 +410,13 @@
       return { ok: res.ok, status: res.status, data };
     }
 
+    function placementLabel(p) {
+      const bits = [];
+      if (p.release) bits.push('r' + esc(p.release));
+      if (p.node) bits.push(esc(p.node));
+      if (p.slot) bits.push('#' + esc(p.slot));
+      return bits.join(' · ') || '–';
+    }
     function hueFor(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
     function setVersion(v) { const el = $('ver'); el.textContent = 'v' + v; el.style.background = `hsl(${hueFor(v)} 70% 52%)`; }
     function ago(iso) {
@@ -473,7 +481,7 @@
         : 'In-process broker: only this replica is visible. Attach Redis (<code>REDIS_URL</code>) to share live updates across replicas.';
       $('replicaRows').innerHTML = replicas.map((r) => `
         <tr class="${r.host === rt.host ? 'me' : ''}">
-          <td class="mono">${esc(r.host)}</td>
+          <td class="mono">${esc(r.host)}${r.release || r.node ? `<div class="placement" title="Miabi release · node · replica slot">${placementLabel(r)}</div>` : ''}</td>
           <td><span class="ver" style="background:hsl(${hueFor(r.version)} 70% 52%);font-size:11px;padding:2px 8px">v${esc(r.version)}</span></td>
           <td>${r.online}</td>
           <td>${r.requests ?? '–'}</td>
@@ -493,8 +501,20 @@
         ['Go', `${esc(rt.go)} · ${rt.cpus} CPU`],
         ['Goroutines', rt.goroutines],
         ['Heap / Sys', `${rt.heap_mb.toFixed(1)} / ${rt.sys_mb.toFixed(1)} MiB`],
+        ['Go memory limit', rt.mem_limit_mb ? `${rt.mem_limit_mb.toFixed(0)} MiB` : 'none'],
         ['Debug endpoints', debug ? 'enabled' : 'disabled'],
       ];
+      const m = rt.miabi || {};
+      const miabiRows = [
+        ['Miabi app', m.MIABI_APP_NAME && `${esc(m.MIABI_APP_NAME)} in ${esc(m.MIABI_WORKSPACE_NAME || '?')}${m.MIABI_STACK ? ' · stack ' + esc(m.MIABI_STACK) : ''}`],
+        ['Release', m.MIABI_RELEASE && `${esc(m.MIABI_RELEASE)}${m.MIABI_VERSION ? ' · v' + esc(m.MIABI_VERSION) : ''}`],
+        ['Source', m.MIABI_COMMIT && `<span class="mono">${esc(m.MIABI_COMMIT.slice(0, 7))}</span>${m.MIABI_BRANCH ? ' on ' + esc(m.MIABI_BRANCH) : ''}`],
+        ['Placement', (m.MIABI_LOCATION || m.MIABI_NODE || m.MIABI_NODE_ID) && placementLabel({ node: m.MIABI_NODE || (m.MIABI_NODE_ID || '').slice(0, 12), slot: m.MIABI_REPLICA }) + (m.MIABI_LOCATION ? ' · ' + esc(m.MIABI_LOCATION) : '')],
+        ['Limits', (m.MIABI_CPU_LIMIT || m.MIABI_MEMORY_LIMIT_MB) && [m.MIABI_CPU_LIMIT && `${esc(m.MIABI_CPU_LIMIT)} CPU`, m.MIABI_MEMORY_LIMIT_MB && `${esc(m.MIABI_MEMORY_LIMIT_MB)} MiB`].filter(Boolean).join(' · ')],
+        ['Public URL', m.MIABI_PUBLIC_URL && `<a href="${esc(m.MIABI_PUBLIC_URL)}">${esc(m.MIABI_PUBLIC_URL)}</a>`],
+        ['Internal URL', m.MIABI_INTERNAL_URL && `<span class="mono">${esc(m.MIABI_INTERNAL_URL)}</span>`],
+      ].filter(([, v]) => v);
+      kv.push(...miabiRows);
       $('runtime').innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 
       $('chaosOff').hidden = debug;
