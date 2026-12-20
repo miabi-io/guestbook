@@ -27,7 +27,9 @@ COPY --from=build /out/guestbook /app/guestbook
 VOLUME ["/data"]
 
 # No PORT here: it would hide MIABI_PORT, the primary port Miabi routes to. The app defaults to 8080.
-ENV METRICS_PORT=9090 \
+# /app on the PATH, so `guestbook stats` works in the console Shell.
+ENV PATH="/app:${PATH}" \
+    METRICS_PORT=9090 \
     DB_PATH=/data/guestbook.db \
     UPLOADS_DIR=/data/uploads
 EXPOSE 8080 9090

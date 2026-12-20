@@ -236,7 +236,8 @@ wall shows the **release**, **node** and **replica** that answered.
 
 Needs a workspace **Admin** and a plan that allows shell access.
 
-1. App page → **Shell**. You are in the container, as root.
+1. App page → **Shell**. You are in the container, in `/app`, as the image's user (root), or as the uid a
+   workspace's security profile sets: under the restricted profile, a non-root uid such as `100000`.
 2. `guestbook stats`: counters, plus the release, node, database and Redis status.
 3. `guestbook entries -n 5`, then `guestbook hide <id>`: the entry leaves every open wall at once (the
    command publishes over Redis). `guestbook unhide <id>` brings it back.
