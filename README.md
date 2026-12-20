@@ -66,7 +66,7 @@ miniature:
 
 **Presenting it?** [`DEMO.md`](DEMO.md) is a step-by-step training runbook.
 - **Single static binary** — the whole UI is embedded with `go:embed`, so the
-  image is one distroless layer with **no Node build step**
+  image is one Alpine layer plus the binary, with **no Node build step**
 
 ## Why this UI approach
 
@@ -275,6 +275,13 @@ docker run -p 8080:8080 -p 9090:9090 -e DATABASE_URL=postgres://... miabi/guestb
 
 The version can also be overridden at runtime with `-e APP_VERSION=…`.
 
+The image runs as root by default, so the Miabi console's **Shell** works in it. It also has a
+non-root `guestbook` user (uid `10001`) that can write `/data`; to run as that user:
+
+```bash
+docker run --user guestbook -p 8080:8080 miabi/guestbook:1.0.0
+```
+
 ## Canary deployment demo
 
 The version badge makes this app a ready-made **canary** example. Build two
@@ -324,18 +331,15 @@ Read the admin token from the workspace's **Secrets** (`guestbook-admin-token`).
 2. **Create an application** — deploy this repo (Git build) or the image above.
 3. **Attach the database** — Miabi injects the connection as `DATABASE_URL`.
 4. **Set the health check** to `GET /healthz` and the port to `8080`. Running it as a replicated
-   service in a Swarm cluster? Use the image's own check (`healthcheck: { type: image }`): a
-   service probes `http` with the image's `curl` or `wget`, which distroless lacks.
+   service in a Swarm cluster? Use the image's own check (`healthcheck: { type: image }`), which runs
+   `/app/guestbook healthcheck`.
    Add `9090` as a second port, without external access, to scrape `/metrics`.
 5. **Connect a domain** — Miabi issues automatic SSL and routes traffic.
 6. **Optional:** add `ADMIN_TOKEN` as a secret, scale replicas, and attach a
    managed Redis with the `REDIS` prefix. See [`DEMO.md`](DEMO.md).
 
-**Migrations before each release** (Miabi 1.10.32+). `guestbook-migrate` is a `kind: Job` with
-`runPolicy: beforeRelease`: every deploy runs `guestbook migrate` in the new image before the new
-release starts. If it fails, the deploy fails and the running release keeps serving, instead of new
-code starting against a schema it can't use. The deployment's **Pre-release** runs show its output.
-By hand, set the app's **Settings → Pre-release command** to `migrate`, with a timeout.
+To run it as the non-root `guestbook` user, set `security.runAsUser: "10001"` in the manifest
+(already there, commented out, in [`deploy/guestbook.yaml`](deploy/guestbook.yaml)). Use the
+numeric uid: a workspace under the restricted security profile refuses a user name.
 
-The server also migrates on boot, so local runs and Compose need no extra step; with the job in
-place, that boot-time migration finds nothing left to do.
+The app migrates its schema on first boot, so there is no separate release step.

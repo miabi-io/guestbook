@@ -17,14 +17,13 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath \
     -ldflags="-s -w -X main.version=${VERSION}" -o /out/guestbook .
 
-RUN mkdir -p /data
-
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates tzdata \
+ && addgroup -S -g 10001 guestbook && adduser -S -D -H -u 10001 -G guestbook guestbook \
+ && mkdir -p /data && chown root:guestbook /data && chmod 775 /data
 WORKDIR /app
 COPY --from=build /out/guestbook /app/guestbook
 
-# Writable /data volume for the SQLite database, owned by the non-root user.
-COPY --from=build --chown=nonroot:nonroot /data /data
 VOLUME ["/data"]
 
 # No PORT here: it would hide MIABI_PORT, the primary port Miabi routes to. The app defaults to 8080.
@@ -32,8 +31,7 @@ ENV METRICS_PORT=9090 \
     DB_PATH=/data/guestbook.db
 EXPOSE 8080 9090
 
-# Distroless has no curl or shell, so the binary probes its own /healthz.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["/app/guestbook", "healthcheck"]
 
-# Runs as the non-root user provided by the distroless image.
+# Root by default for the console Shell demo; run as `guestbook` (10001) for the non-root example.
 ENTRYPOINT ["/app/guestbook"]

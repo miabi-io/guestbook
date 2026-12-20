@@ -11,6 +11,10 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign signing
     steps:
       - uses: actions/checkout@v7
 
@@ -19,6 +23,7 @@ jobs:
 
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
+      - uses: sigstore/cosign-installer@v4.1.4
 
       # The agent image is published to Docker Hub (primary, matches the platform
       # default miabi/agent) and mirrored to the GitHub Container Registry (GHCR).
@@ -36,6 +41,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push guestbook
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -49,3 +55,12 @@ jobs:
             miabi/guestbook:${{ env.VERSION }}
             ghcr.io/miabi-io/guestbook:latest
             ghcr.io/miabi-io/guestbook:${{ env.VERSION }}
+
+      # Keyless: signs by digest, so every tag of the push is covered, under this workflow's OIDC identity.
+      - name: Sign image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          for image in miabi/guestbook ghcr.io/miabi-io/guestbook; do
+            cosign sign --yes "${image}@${DIGEST}"
+          done
