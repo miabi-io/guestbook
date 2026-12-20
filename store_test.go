@@ -26,9 +26,9 @@ func TestModeration(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	a, _ := s.Create(ctx, "a", "first", "r1", "")
-	b, _ := s.Create(ctx, "b", "second", "r2", "")
-	c, _ := s.Create(ctx, "c", "third", "r1", "")
+	a, _ := s.Create(ctx, "a", "first", "", "r1", "")
+	b, _ := s.Create(ctx, "b", "second", "", "r2", "")
+	c, _ := s.Create(ctx, "c", "third", "", "r1", "")
 
 	yes := true
 	if _, err := s.SetFlags(ctx, uint64(a.ID), &yes, nil); err != nil {
@@ -90,9 +90,9 @@ func TestCleanup(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	old, _ := s.Create(ctx, "old", "old", "r", "")
-	pinned, _ := s.Create(ctx, "pin", "pinned", "r", "")
-	gone, _ := s.Create(ctx, "gone", "deleted", "r", "")
+	old, _ := s.Create(ctx, "old", "old", "", "r", "")
+	pinned, _ := s.Create(ctx, "pin", "pinned", "", "r", "")
+	gone, _ := s.Create(ctx, "gone", "deleted", "", "r", "")
 	past := time.Now().Add(-48 * time.Hour)
 	s.db.Model(&Entry{}).Where("id IN ?", []uint{old.ID, pinned.ID}).Update("created_at", past)
 	yes := true

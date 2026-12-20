@@ -31,6 +31,18 @@ type Config struct {
 	MetricsEnabled bool
 	MetricsPort    int
 
+	// AutoMigrate off leaves the schema to `guestbook migrate`, e.g. a Miabi pre-release Job.
+	AutoMigrate bool
+	// MigrationFail makes every migration fail, to show a pre-release Job stopping a deploy.
+	MigrationFail bool
+
+	UploadsDir  string
+	MaxUploadMB int
+
+	// BlockedWords and GuestbookURL configure the moderation worker.
+	BlockedWords []string
+	GuestbookURL string
+
 	Miabi MiabiEnv
 	// GoMemLimitSet keeps an operator's GOMEMLIMIT over the limit derived from MIABI_MEMORY_LIMIT_MB.
 	GoMemLimitSet bool
@@ -55,6 +67,15 @@ func LoadConfig() (Config, error) {
 
 		MetricsEnabled: goutils.Env("METRICS_ENABLED", "true") != "false",
 		MetricsPort:    goutils.EnvInt("METRICS_PORT", 9090),
+
+		AutoMigrate:   goutils.Env("AUTO_MIGRATE", "true") != "false",
+		MigrationFail: goutils.Env("MIGRATION_FAIL", "false") == "true",
+
+		UploadsDir:  goutils.Env("UPLOADS_DIR", "data/uploads"),
+		MaxUploadMB: goutils.EnvInt("MAX_UPLOAD_MB", 5),
+
+		BlockedWords: splitList(strings.ToLower(goutils.Env("BLOCKED_WORDS", "spam,scam,casino"))),
+		GuestbookURL: strings.TrimRight(goutils.Env("GUESTBOOK_URL", ""), "/"),
 
 		Miabi:         miabi,
 		GoMemLimitSet: goutils.Env("GOMEMLIMIT", "") != "",

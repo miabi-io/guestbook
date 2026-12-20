@@ -19,6 +19,12 @@ handy for logs, events and scaling.
 | 7 | Canary v1 → v2 | canary weights, promote |
 | 8 | Scheduled cleanup + reset | cron jobs, one-off jobs |
 | 9 | Metrics with Prometheus | private ports, configs, app-to-app networking |
+| 10 | Where is it running? | the `MIABI_*` variables set at each deploy |
+| 11 | Get inside, without SSH | console Shell, remote nodes |
+| 12 | A migration that fails | pre-release Jobs, failed deploys keep the old release |
+| 13 | Photos on a volume | volumes, volume backups and restore |
+| 14 | A moderation worker | a second app from the same image, no ports, `public_url` references |
+| 15 | Push to deploy | repository pipelines, versioned builds |
 
 ---
 
@@ -214,6 +220,84 @@ declared without external access: the wall is public, `/metrics` is not.
 > During a canary (act 7), the canary release joins the `guestbook` name only
 > once promoted, so Prometheus sees the stable replicas until then.
 
+## 10. Where is it running?
+
+Miabi sets `MIABI_*` variables on every deploy. The guestbook reads them, so the clock card on the
+wall shows the **release**, **node** and **replica** that answered.
+
+1. Point at the clock card: `release 12 · node manager · replica 1`.
+2. Scale to 3 replicas and reload a few times: the replica changes, the release does not.
+3. Redeploy: the release number moves up as each replica is replaced.
+
+> Talking point: the app learns where it runs without any config of its own. The same variables give it
+> its public URL (`MIABI_PUBLIC_URL`) and its memory limit, which the guestbook uses to size Go's GC.
+
+## 11. Get inside, without SSH
+
+Needs a workspace **Admin** and a plan that allows shell access.
+
+1. App page → **Shell**. You are in the container, as root.
+2. `guestbook stats`: counters, plus the release, node, database and Redis status.
+3. `guestbook entries -n 5`, then `guestbook hide <id>`: the entry leaves every open wall at once (the
+   command publishes over Redis). `guestbook unhide <id>` brings it back.
+4. If the app runs on a remote node, say so: the shell goes through the node's agent tunnel, so there
+   is no SSH and no open port on that machine.
+
+> Talking point: day-two operations from the console. Opening a shell is an audit event (`app.exec`).
+
+## 12. A migration that fails
+
+`deploy/guestbook.yaml` has a `guestbook-migrate` Job with `runPolicy: beforeRelease`: each deploy runs
+`guestbook migrate` in the **new** image before the new release starts.
+
+1. Add the env var `MIGRATION_FAIL=true` to the app and deploy.
+2. The deployment's **Pre-release** run fails with *migration failed on purpose*, and the deployment
+   fails. The wall keeps serving: the release on the clock card has not moved.
+3. Remove the variable and deploy again: the pre-release run passes and the new release rolls out.
+
+> Talking point: a schema change that cannot apply never reaches users. Set `AUTO_MIGRATE=false` to make
+> the Job the only place migrations run.
+
+## 13. Photos on a volume
+
+The manifest mounts the `guestbook-data` volume at `/data`; photos go to `/data/uploads`.
+
+1. Sign the wall with a photo (📷 **Add a photo**, JPEG, PNG, GIF or WebP, up to 5 MB). Admin →
+   **Settings → Allow photos** turns the picker off on every open wall at once; photos already
+   posted stay.
+2. **Volumes** → `guestbook-data` → back it up.
+3. In the **Shell**: `rm /data/uploads/*`. Reload the wall: the photo is gone, the text stays.
+4. Restore the backup and reload: the photo is back.
+
+> Talking point: the database and the files are backed up separately, and both restore without
+> touching the image. A volume lives on one node's disk, so keep one replica, or use a shared storage
+> class to scale.
+
+## 14. A moderation worker
+
+`guestbook-moderator` runs the same image with `command: ["worker"]`: no ports, only Postgres and
+Redis, whose URLs it gets from the `guestbook` stack it shares with the wall. It hides new entries that contain a word from `BLOCKED_WORDS` (`spam,scam,casino`).
+
+1. Sign the wall with *Win big at the casino*. It appears, then disappears within a second.
+2. The worker's logs: `entry hidden … word=casino review=https://<domain>/admin`. The link comes from
+   `GUESTBOOK_URL: "{{ .applications.guestbook.public_url }}"`, which Miabi resolves to the app's URL.
+3. Admin console → **Hidden**: the entry is there. Unhide it: the worker leaves a moderator's decision
+   alone, since it only checks new entries.
+
+> Talking point: one image, two apps, two jobs to do. The worker has no HTTP port, so its health check
+> reads a heartbeat file instead.
+
+## 15. Push to deploy
+
+The repository carries `.miabi/pipeline.yaml`: test, build, deploy, with a `versioning:` block on the
+`4.x.x` series.
+
+1. Create the app from the Git repository. Miabi finds the pipeline file and offers to adopt it.
+2. Push a commit to `main`. The run tests, builds `v4.0.1`, and deploys it by digest; the pre-release
+   migration from act 12 runs first.
+3. The wall's version badge shows `v4.0.1`: the image reads `MIABI_VERSION`, so the pipeline needs no
+   build argument. A `feat:` commit bumps the minor instead.
+
 ---
 
 ## Reset between sessions
@@ -221,6 +305,8 @@ declared without external access: the wall is public, `/metrics` is not.
 - Admin → Settings: clear the banner, set the theme back to *System*, un-pause.
 - Chaos lab: **Healthy**.
 - Delete the Prometheus app and its config (`miabi delete -f deploy/prometheus.yaml`): its UI has no login.
+- Remove `MIGRATION_FAIL` if act 12 stopped halfway.
+- `reset --reseed` also deletes the photos; the hourly `cleanup` removes photos no entry uses any more.
 - To wipe the wall: run `reset --reseed` as a one-off **Job**
   (entries, reactions and visitor identities go; the wall is re-seeded), or
   detach/recreate the database. Browsers pick up a fresh identity cookie on

@@ -26,6 +26,7 @@ type Entry struct {
 	Pinned    bool           `gorm:"not null;default:false;index" json:"pinned"`
 	Hidden    bool           `gorm:"not null;default:false;index" json:"hidden"`
 	Replica   string         `gorm:"type:varchar(128)" json:"replica,omitempty"`
+	Photo     string         `gorm:"type:varchar(64)" json:"photo,omitempty"`
 	IP        string         `gorm:"type:varchar(64)" json:"-"`
 	CreatedAt time.Time      `gorm:"index" json:"created_at"`
 	UpdatedAt time.Time      `json:"-"`
@@ -78,6 +79,15 @@ type Settings struct {
 	// Theme is the wall appearance forced by a moderator: "" (or "system"),
 	// "light" or "dark". Visitors can still override it locally.
 	Theme string `json:"theme"`
+	// Photos is nil on a wall saved before 4.0, which allows them.
+	Photos *bool `json:"photos,omitempty"`
+}
+
+func (st *Settings) resolvePhotos() {
+	if st.Photos == nil {
+		allowed := true
+		st.Photos = &allowed
+	}
 }
 
 // EntryFilter selects entries for the admin console.
@@ -223,8 +233,8 @@ func (s *Store) List(ctx context.Context, limit, offset int) ([]Entry, error) {
 }
 
 // Create inserts a new entry and returns it with its generated id/timestamp.
-func (s *Store) Create(ctx context.Context, name, message, replica, ip string) (Entry, error) {
-	e := Entry{Name: name, Message: message, Replica: replica, IP: ip}
+func (s *Store) Create(ctx context.Context, name, message, photo, replica, ip string) (Entry, error) {
+	e := Entry{Name: name, Message: message, Photo: photo, Replica: replica, IP: ip}
 	err := s.db.WithContext(ctx).Create(&e).Error
 	return e, err
 }
@@ -646,4 +656,15 @@ func (s *Store) Expire(ctx context.Context, cutoff time.Time, dryRun bool) (int6
 	}
 	res := q.Delete(&Entry{})
 	return res.RowsAffected, res.Error
+}
+
+// PhotoNames returns every photo still referenced, soft-deleted entries included, since a delete can be undone until purge.
+func (s *Store) PhotoNames(ctx context.Context) (map[string]bool, error) {
+	var names []string
+	err := s.db.WithContext(ctx).Unscoped().Model(&Entry{}).Where("photo <> ''").Pluck("photo", &names).Error
+	keep := make(map[string]bool, len(names))
+	for _, n := range names {
+		keep[n] = true
+	}
+	return keep, err
 }

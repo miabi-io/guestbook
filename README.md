@@ -85,10 +85,11 @@ and keeps the container tiny.
 | `GET`    | `/healthz`           | Liveness/readiness (checks the DB), reports `version`, `release`, `host`, `redis`, `requests` |
 | `GET`    | `/api/info`          | App name, serving `version`, `host`, online count, active `visitors`, `broker` mode, `replicas` (with per-replica request counts and Miabi placement), `requests`, reaction whitelist, `placement` and `miabi` (the [variables Miabi sets](#variables-miabi-sets)) |
 | `GET`    | `/api/time`          | Current server time + `version` + `host`, and on Miabi `release`, `node`, `slot` (v2 — canary probe) |
-| `GET`    | `/api/settings`      | Public wall settings: `signing_paused`, `banner`, `theme` |
+| `GET`    | `/api/settings`      | Public wall settings: `signing_paused`, `banner`, `theme`, `photos` |
 | `GET`    | `/api/me`            | The caller's visitor identity: id, remembered name, signature count, first seen |
 | `GET`    | `/api/entries`       | Visible entries (pinned first) with reaction tallies + total; paginated via `?limit=&offset=` |
-| `POST`   | `/api/entries`       | Create `{ "name", "message" }` (broadcast live; `503` while paused) |
+| `POST`   | `/api/entries`       | Create `{ "name", "message" }` as JSON, or as `multipart/form-data` with an optional `photo` file (JPEG, PNG, GIF or WebP, up to `MAX_UPLOAD_MB`). Broadcast live; `503` while paused, `403` for a photo while the admin has photos turned off |
+| `GET`    | `/uploads/{name}`    | An entry's photo; `404` when the file is gone (a lost or restored volume) |
 | `POST`   | `/api/entries/{id}/reactions?emoji=` | Add this browser's reaction (`heart`·`tada`·`thumbsup`·`smile`); idempotent, broadcasts the new tally |
 | `DELETE` | `/api/entries/{id}/reactions?emoji=` | Remove this browser's reaction |
 | `GET`    | `/api/stream`        | **SSE** stream: `welcome`, `created`, `updated`, `deleted`, `reaction`, `settings`, `presence`, `tick` events |
@@ -186,6 +187,12 @@ fresh identity on their next request.
 | `DEBUG_ENDPOINTS` | `false`       | `true` enables the `/api/debug/*` chaos endpoints (still admin-only). |
 | `METRICS_ENABLED` | `true`        | `false` turns off the Prometheus metrics server. |
 | `METRICS_PORT` | `9090`           | Port of the metrics server, separate from `PORT` so `/metrics` is never public by accident. |
+| `AUTO_MIGRATE` | `true`           | `false` leaves the schema to `guestbook migrate`, e.g. a Miabi pre-release Job. |
+| `MIGRATION_FAIL` | `false`        | `true` makes every migration fail, to show a pre-release Job stopping a deploy. |
+| `UPLOADS_DIR`  | `data/uploads` (`/data/uploads` in the image) | Where entry photos are stored. In the image it is under `/data`, so a volume at `/data` keeps them. |
+| `MAX_UPLOAD_MB` | `5`             | Largest photo accepted. Whether photos are allowed at all is a switch in the admin console's **Settings**, on by default. |
+| `BLOCKED_WORDS` | `spam,scam,casino` | Worker only: whole words, case-insensitive, that get a new entry hidden. |
+| `GUESTBOOK_URL` | —               | Worker only: the wall's URL, for the review links in its logs. |
 
 > **On Miabi:** attach a managed database to the app and Miabi injects these
 > variables automatically — `DATABASE_URL` for the full DSN, plus the discrete
@@ -238,7 +245,7 @@ monitoring up` adds a Prometheus at http://localhost:9091 that scrapes the app. 
 
 ## Run locally
 
-With Docker Compose (Postgres + app):
+With Docker Compose (Postgres, Redis, the app and the moderation worker):
 
 ```bash
 docker compose up --build
@@ -265,6 +272,25 @@ cp .env.example .env            # edit DATABASE_URL
 export $(grep -v '^#' .env | xargs)
 go run .
 ```
+
+## Commands
+
+The binary has one command per job. `server` is the default.
+
+| Command | What it does |
+|---|---|
+| `server` | The web app. |
+| `migrate` | Applies migrations and exits: a pre-release Job. `MIGRATION_FAIL=true` makes it fail. |
+| `cleanup` | Purges deleted entries, old visitors and unused photos: a CronJob. |
+| `reset` | Wipes the wall, photos included: a one-off Job. |
+| `worker` | The moderation worker: hides new entries that contain a `BLOCKED_WORDS` word. Needs `REDIS_URL`. |
+| `stats` | Prints the counters, and the release, node, database and Redis status. |
+| `entries` | Lists the latest entries: `-n 20`, `-s hidden`, `-q text`. |
+| `hide` / `unhide` | Takes entries off the wall or puts them back: `guestbook hide 42 43`. With Redis, open walls update at once. |
+| `healthcheck` | The image's health check: probes `/healthz`, or the worker's heartbeat file in a worker. |
+
+`stats`, `entries`, `hide` and `unhide` are made for a shell in the running container, such as the
+Miabi console's **Shell**: `guestbook stats`.
 
 ## Build the image
 
@@ -306,6 +332,10 @@ docker build --build-arg VERSION=2.0.0 -t miabi/guestbook:2.0.0 .
    ```
 5. Shift the weight up and promote `2.0.0` when you're happy.
 
+> **v3 → v4** works the same way with the published images: 4.0 has solid, rounder cards instead
+> of v3's frosted glass, and a *New in 4.0* line under the title, so a canary page load shows its
+> major version.
+
 > The server-time card is the **v2 change**: v1 (built before this feature) has
 > no clock, so its presence — and the version/host it shows — is an at-a-glance
 > signal of which build a viewer landed on.
@@ -317,7 +347,10 @@ docker build --build-arg VERSION=2.0.0 -t miabi/guestbook:2.0.0 .
 
 [`deploy/guestbook.yaml`](deploy/guestbook.yaml) declares the whole setup: a managed Postgres, a
 managed Redis, a generated `ADMIN_TOKEN`, the app with its public port and private metrics port,
-a `guestbook-migrate` job that runs before each release, and an hourly `cleanup` job.
+a `guestbook-data` volume at `/data`, the `guestbook-moderator` worker, a `guestbook-migrate` job that runs
+before each release, and an hourly `cleanup` job. The app and the worker are members of the
+`guestbook` **Stack**, which gives both of them `DATABASE_URL` and `REDIS_URL`; the jobs inherit them
+too.
 
 ```bash
 miabi apply -f deploy/guestbook.yaml --dry-run   # read the plan
@@ -342,4 +375,34 @@ To run it as the non-root `guestbook` user, set `security.runAsUser: "10001"` in
 (already there, commented out, in [`deploy/guestbook.yaml`](deploy/guestbook.yaml)). Use the
 numeric uid: a workspace under the restricted security profile refuses a user name.
 
-The app migrates its schema on first boot, so there is no separate release step.
+**Migrations before each release** (Miabi 1.10.32+). `guestbook-migrate` is a `kind: Job` with
+`runPolicy: beforeRelease`: every deploy runs `guestbook migrate` in the new image before the new
+release starts. If it fails, the deploy fails and the running release keeps serving, instead of new
+code starting against a schema it can't use. The deployment's **Pre-release** runs show its output.
+By hand, set the app's **Settings → Pre-release command** to `migrate`, with a timeout.
+
+The server also migrates on boot, so local runs and Compose need no extra step; with the job in
+place, that boot-time migration finds nothing left to do.
+
+**Photos** live in `/data/uploads`, on the `guestbook-data` volume, which would also hold the SQLite
+file on a setup without Postgres. A volume is one node's disk, so keep
+one replica, or put the volume on a shared storage class before you scale out.
+
+**The moderation worker** is the same image with `command: ["worker"]`, and no ports. It hears about new
+entries over Redis and hides those with a `BLOCKED_WORDS` word. Its `GUESTBOOK_URL` is
+`{{ .applications.guestbook.public_url }}`, which Miabi resolves to the app's URL, so its logs link to the
+admin console. Its health check reads a heartbeat file, since it has no HTTP port.
+
+**Push to deploy.** [`.miabi/pipeline.yaml`](.miabi/pipeline.yaml) tests, builds and deploys every push to
+`main`, versioned on the `4.x.x` series (`v4.0.1`, `v4.0.2`, ...). Create the app from this repository
+and Miabi offers to adopt the file. The build needs no version argument: an image built without one
+shows `MIABI_VERSION`.
+
+## Upgrading to 4.0
+
+- **The image is Alpine and runs as root**, so the Miabi console's **Shell** works in it. To stay
+  non-root, set `security.runAsUser: "10001"`. A `/data` volume written by 3.x belongs to the old
+  distroless user (uid 65532): Miabi chowns attached volumes to `runAsUser` on deploy, and with plain
+  Docker run `chown -R 10001:10001` on it once.
+- **`PORT` is no longer set in the image**, so Miabi's `MIABI_PORT` applies. The default is still `8080`.
+- **New columns** (`photo` on entries) are added by the migration, on boot or by the pre-release Job.

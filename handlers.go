@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -23,6 +25,7 @@ type Handler struct {
 	version  string
 	host     string
 	miabi    MiabiEnv
+	uploads  *Uploads
 	memLimit int64
 	dbDriver string
 	debug    bool
@@ -125,7 +128,7 @@ func (h *Handler) visitorsActive(ctx context.Context) int64 {
 
 // PublicSettings returns the wall state visitors need: paused flag and banner.
 func (h *Handler) PublicSettings(c *okapi.Context) error {
-	st, err := h.store.Settings(c.Request().Context())
+	st, err := h.settings(c.Request().Context())
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not load settings"})
 	}
@@ -181,13 +184,20 @@ func atoiDefault(s string, def int) int {
 // CreateEntry adds a new signature to the wall and broadcasts it live.
 func (h *Handler) CreateEntry(c *okapi.Context) error {
 	ctx := c.Request().Context()
-	// Read from the DB rather than a cache so a pause applies on every replica.
-	if st, err := h.store.Settings(ctx); err == nil && st.SigningPaused {
+	st, err := h.settings(ctx)
+	if err == nil && st.SigningPaused {
 		return c.JSON(http.StatusServiceUnavailable, okapi.M{"error": "signing is paused by a moderator"})
 	}
 
 	var req createEntryRequest
-	if err := c.Bind(&req); err != nil {
+	var photo string
+	if strings.HasPrefix(c.Request().Header.Get("Content-Type"), "multipart/form-data") {
+		var status int
+		var err error
+		if req, photo, status, err = h.readMultipartEntry(c, *st.Photos); err != nil {
+			return c.JSON(status, okapi.M{"error": err.Error()})
+		}
+	} else if err := c.Bind(&req); err != nil {
 		return c.JSON(http.StatusBadRequest, okapi.M{"error": "invalid JSON body"})
 	}
 
@@ -217,8 +227,11 @@ func (h *Handler) CreateEntry(c *okapi.Context) error {
 		name = "Anonymous"
 	}
 
-	entry, err := h.store.Create(ctx, name, message, h.host, clientIP(c))
+	entry, err := h.store.Create(ctx, name, message, photo, h.host, clientIP(c))
 	if err != nil {
+		if photo != "" {
+			_ = os.Remove(h.uploads.Path(photo))
+		}
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not save entry"})
 	}
 	if !visitor.IsZero() {
@@ -315,4 +328,57 @@ func clientIP(c *okapi.Context) string {
 		return host
 	}
 	return ""
+}
+
+// readMultipartEntry reads a signature with an optional photo, saving the photo before the entry exists.
+func (h *Handler) readMultipartEntry(c *okapi.Context, photosAllowed bool) (createEntryRequest, string, int, error) {
+	r := c.Request()
+	r.Body = http.MaxBytesReader(nil, r.Body, h.uploads.MaxBytes()+64<<10)
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		return createEntryRequest{}, "", http.StatusRequestEntityTooLarge,
+			fmt.Errorf("the photo is larger than %d MB", h.uploads.MaxBytes()>>20)
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	req := createEntryRequest{Name: r.FormValue("name"), Message: r.FormValue("message")}
+
+	file, _, err := r.FormFile("photo")
+	if errors.Is(err, http.ErrMissingFile) {
+		return req, "", 0, nil
+	}
+	if err != nil {
+		return req, "", http.StatusBadRequest, errors.New("could not read the photo")
+	}
+	defer func() { _ = file.Close() }()
+	if !photosAllowed {
+		return req, "", http.StatusForbidden, errors.New("photo uploads are turned off on this wall")
+	}
+	if m := strings.TrimSpace(req.Message); m == "" || utf8.RuneCountInString(m) > maxMessageLen {
+		return req, "", 0, nil
+	}
+	name, err := h.uploads.Save(file)
+	if err != nil {
+		return req, "", http.StatusBadRequest, err
+	}
+	return req, name, 0, nil
+}
+
+// Photo serves an entry's photo; a missing file is what a lost volume looks like, so it is a plain 404.
+func (h *Handler) Photo(c *okapi.Context) error {
+	path := h.uploads.Path(c.Param("name"))
+	if path == "" {
+		return c.JSON(http.StatusNotFound, okapi.M{"error": "not found"})
+	}
+	if _, err := os.Stat(path); err != nil {
+		return c.JSON(http.StatusNotFound, okapi.M{"error": "photo not found"})
+	}
+	c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeFile(c.Response(), c.Request(), path)
+	return nil
+}
+
+// settings reads the wall settings from the database, so a change applies on every replica.
+func (h *Handler) settings(ctx context.Context) (Settings, error) {
+	st, err := h.store.Settings(ctx)
+	st.resolvePhotos()
+	return st, err
 }

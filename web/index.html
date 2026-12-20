@@ -26,8 +26,11 @@
       --via-bg: rgba(0, 0, 0, 0.2);
       --glow-a: rgba(139, 92, 246, 0.18);
       --glow-b: rgba(168, 85, 247, 0.14);
-      --radius: 16px;
+      --radius: 22px;
       --shadow: 0 20px 60px -20px rgba(139, 92, 246, 0.35);
+      --surface: #15121f;
+      --surface-border: rgba(255, 255, 255, 0.07);
+      --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 18px 40px -24px rgba(0, 0, 0, 0.8);
     }
     body.light {
       color-scheme: light;
@@ -46,6 +49,9 @@
       --glow-a: rgba(139, 92, 246, 0.22);
       --glow-b: rgba(168, 85, 247, 0.16);
       --shadow: 0 20px 50px -24px rgba(124, 58, 237, 0.35);
+      --surface: #ffffff;
+      --surface-border: rgba(16, 26, 55, 0.08);
+      --card-shadow: 0 1px 2px rgba(16, 26, 55, 0.06), 0 18px 40px -24px rgba(16, 26, 55, 0.25);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
@@ -100,6 +106,11 @@
       font-size: clamp(30px, 6vw, 46px); line-height: 1.05; margin: 0 0 12px;
       font-weight: 800; letter-spacing: -0.02em;
     }
+    .whatsnew {
+      display: table; margin: 14px auto 0; padding: 6px 14px; border-radius: 999px; font-size: 13px;
+      color: var(--text); background: var(--via-bg); border: 1px solid var(--accent);
+    }
+    .whatsnew b { color: var(--accent); }
     h1 .grad {
       background: linear-gradient(120deg, var(--accent), var(--accent-2) 60%, #f0abfc);
       -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -116,9 +127,11 @@
     .tabs a:not(.active):hover { color: var(--text); }
 
     .card {
-      background: var(--card); border: 1px solid var(--card-border);
-      border-radius: var(--radius); backdrop-filter: blur(12px);
+      background: var(--surface); border: 1px solid var(--surface-border);
+      border-radius: var(--radius); box-shadow: var(--card-shadow);
     }
+    li.entry.card { transition: transform .15s ease, box-shadow .15s ease; }
+    li.entry.card:hover { transform: translateY(-2px); }
     .clock {
       display: flex; align-items: center; justify-content: space-between; gap: 14px;
       padding: 16px 20px; margin-bottom: 18px;
@@ -148,6 +161,12 @@
     textarea { margin-top: 12px; min-height: 84px; }
     .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; gap: 12px; }
     .count { font-size: 12.5px; color: var(--muted); }
+    .photo-pick { font-size: 13px; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .photo-pick input, .photo-pick[hidden] { display: none; }
+    .photo-pick.has-photo { color: var(--text); font-weight: 600; }
+    .entry .photo-link { display: inline-block; margin-top: 12px; }
+    .entry .photo { display: block; max-width: min(280px, 100%); max-height: 180px; border-radius: 10px; object-fit: cover; border: 1px solid var(--card-border); }
+    .entry .photo-link:has(.missing) { display: none; }
     button.primary {
       font: inherit; font-weight: 650; color: white; cursor: pointer;
       border: 0; border-radius: 12px; padding: 12px 22px;
@@ -271,6 +290,7 @@
     <header>
       <h1>The <span class="grad">Guestbook</span></h1>
       <p class="sub">A tiny example app — Okapi (Go) API + database, in a single container. Sign the wall and watch it update live.</p>
+      <p class="whatsnew"><b>New in 4.0</b> · 📷 photos on signatures · 🛡️ automatic moderation</p>
       <nav class="tabs">
         <a href="/" data-nav>Home</a>
         <a href="/all" data-nav>All signatures</a>
@@ -300,6 +320,9 @@
         <textarea id="message" placeholder="Write something nice…" maxlength="500" required></textarea>
         <div class="actions">
           <span class="count" id="count">0 / 500</span>
+          <label class="photo-pick" id="photoPick" title="JPEG, PNG, GIF or WebP">📷 <span id="photoLabel">Add a photo</span>
+            <input id="photo" type="file" accept="image/jpeg,image/png,image/gif,image/webp" />
+          </label>
           <button class="primary" id="submit" type="submit">Sign the wall</button>
         </div>
       </form>
@@ -359,7 +382,7 @@
       time:   ()               => fetch('/api/time').then(r => r.json()),
       settings: ()             => fetch('/api/settings').then(r => r.json()),
       list:   (limit, offset)  => fetch(`/api/entries?limit=${limit}&offset=${offset}`).then(r => r.json()),
-      create: (body)           => fetch('/api/entries', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      create: (body)           => fetch('/api/entries', { method: 'POST', body }),
       react:  (id, emoji)      => fetch(`/api/entries/${id}/reactions?emoji=${emoji}`, { method: 'POST' }),
       unreact:(id, emoji)      => fetch(`/api/entries/${id}/reactions?emoji=${emoji}`, { method: 'DELETE' }),
     };
@@ -412,6 +435,7 @@
       return `<li class="entry card${e.pinned ? ' pinned' : ''}" data-id="${e.id}">
           ${e.pinned ? '<span class="pin">📌 Pinned</span>' : ''}
           <div class="msg">${esc(e.message)}</div>
+          ${e.photo ? `<a class="photo-link" href="/uploads/${encodeURIComponent(e.photo)}" target="_blank" rel="noopener" title="Open the full photo"><img class="photo" src="/uploads/${encodeURIComponent(e.photo)}" alt="Photo from ${esc(e.name)}" loading="lazy" onerror="this.classList.add('missing')"></a>` : ''}
           <div class="foot">
             <span class="avatar" style="background:${colorFor(e.name)}">${esc(initials(e.name))}</span>
             <span class="who">${esc(e.name)}</span>
@@ -524,6 +548,9 @@
       const paused = !!(st && st.signing_paused);
       $('paused').hidden = !paused;
       $('form').hidden = paused;
+      const photos = !st || st.photos !== false;
+      $('photoPick').hidden = !photos;
+      if (!photos) { $('photo').value = ''; showPhotoName(); }
       serverTheme = (st && st.theme) || '';
       applyTheme();
     }
@@ -635,15 +662,27 @@
     // ---- compose + delete ---------------------------------------------------
     $('message').addEventListener('input', (e) => { $('count').textContent = e.target.value.length + ' / 500'; });
 
+    function showPhotoName() {
+      const f = $('photo').files[0];
+      $('photoLabel').textContent = f ? f.name : 'Add a photo';
+      $('photoPick').classList.toggle('has-photo', !!f);
+    }
+    $('photo').addEventListener('change', showPhotoName);
+
     $('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const message = $('message').value.trim();
       if (!message) return;
       const btn = $('submit'); btn.disabled = true;
       try {
-        const res = await api.create({ name: $('name').value, message });
+        const body = new FormData();
+        body.append('name', $('name').value);
+        body.append('message', message);
+        if ($('photo').files[0]) body.append('photo', $('photo').files[0]);
+        const res = await api.create(body);
         if (!res.ok) { const j = await res.json().catch(() => ({})); toast(j.error || 'Something went wrong'); return; }
         $('message').value = ''; $('count').textContent = '0 / 500';
+        $('photo').value = ''; showPhotoName();
         // The new entry arrives via SSE ("created"), so no manual reload.
       } catch { toast('Network error'); }
       finally { btn.disabled = false; }

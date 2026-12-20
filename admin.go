@@ -72,7 +72,7 @@ func (h *Handler) AdminOverview(c *okapi.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not compute stats"})
 	}
-	settings, _ := h.store.Settings(ctx)
+	settings, _ := h.settings(ctx)
 
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
@@ -165,7 +165,7 @@ func (h *Handler) AdminUpdateEntry(c *okapi.Context) error {
 
 // AdminSettings returns the shared wall settings.
 func (h *Handler) AdminSettings(c *okapi.Context) error {
-	st, err := h.store.Settings(c.Request().Context())
+	st, err := h.settings(c.Request().Context())
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not load settings"})
 	}
@@ -194,6 +194,7 @@ func (h *Handler) AdminSaveSettings(c *okapi.Context) error {
 	if err := h.store.SaveSettings(c.Request().Context(), st); err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not save settings"})
 	}
+	st.resolvePhotos()
 	h.broker.Publish(Event{Type: "settings", Settings: &st})
 	return c.OK(st)
 }

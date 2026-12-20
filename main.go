@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -49,11 +50,14 @@ func main() {
 
 	// The binary probes itself so the HEALTHCHECK does not depend on curl or wget in the image.
 	cli.Command("healthcheck", "Probe this container's /healthz and exit non-zero when it is not ready", func(cmd *okapicli.Command) error {
+		if age, ok := workerHeartbeatAge(); ok {
+			return checkWorkerHeartbeat(age)
+		}
 		return probeHealth(cfg.Port)
 	})
 
 	cli.Command("migrate", "Apply database migrations and exit (e.g. as a pre-deploy step)", func(cmd *okapicli.Command) error {
-		store, err := openStore(cfg)
+		store, err := openStore(cfg, true)
 		if err != nil {
 			return err
 		}
@@ -77,6 +81,29 @@ func main() {
 		Bool("reseed", "", false, "Insert the sample signatures after the wipe").
 		Bool("dry-run", "", false, "Report what would be removed without changing anything")
 
+	cli.Command("stats", "Print the wall's counters and where this replica runs", func(cmd *okapicli.Command) error {
+		return runStats(cfg)
+	})
+
+	cli.Command("entries", "List the latest entries (newest first)", func(cmd *okapicli.Command) error {
+		return runEntries(cmd, cfg)
+	}).
+		Int("limit", "n", 20, "How many entries to list").
+		String("status", "s", "", "Only visible, hidden or pinned entries").
+		String("query", "q", "", "Only entries whose name or message contains this text")
+
+	cli.Command("hide", "Hide entries from the wall: guestbook hide <id>...", func(cmd *okapicli.Command) error {
+		return runSetHidden(cmd, cfg, true)
+	})
+
+	cli.Command("unhide", "Put hidden entries back on the wall: guestbook unhide <id>...", func(cmd *okapicli.Command) error {
+		return runSetHidden(cmd, cfg, false)
+	})
+
+	cli.Command("worker", "Moderate new entries: hide the ones that contain a BLOCKED_WORDS word (needs REDIS_URL)", func(cmd *okapicli.Command) error {
+		return runWorker(cfg)
+	})
+
 	cli.DefaultCommand("server")
 
 	if err := cli.Execute(); err != nil {
@@ -88,14 +115,22 @@ func runServer(cmd *okapicli.Command, cfg Config) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	store, err := openStore(cfg)
+	store, err := openStore(cfg, cfg.AutoMigrate)
 	if err != nil {
 		return err
+	}
+	if !cfg.AutoMigrate {
+		logger.Info("AUTO_MIGRATE=false: the schema is left to `guestbook migrate`")
 	}
 	if cfg.Seed {
 		if err := Seed(ctx, store, cfg.DBDriver); err != nil {
 			return err
 		}
+	}
+
+	uploads, err := NewUploads(cfg.UploadsDir, cfg.MaxUploadMB)
+	if err != nil {
+		return err
 	}
 
 	host, _ := os.Hostname()
@@ -128,6 +163,7 @@ func runServer(cmd *okapicli.Command, cfg Config) error {
 		version:  cfg.Version,
 		host:     host,
 		miabi:    cfg.Miabi,
+		uploads:  uploads,
 		memLimit: memLimit,
 		dbDriver: cfg.DBDriver,
 		debug:    cfg.DebugEndpoints,
@@ -189,6 +225,7 @@ func registerRoutes(app *okapi.Okapi, h *Handler) {
 	api.Get("/me", h.VisitorMe)
 	api.Get("/entries", h.ListEntries)
 	api.Post("/entries", h.CreateEntry)
+	app.Get("/uploads/{name}", h.Photo)
 	api.Post("/entries/{id:int}/reactions", h.React)
 	api.Delete("/entries/{id:int}/reactions", h.Unreact)
 	api.Get("/stream", h.Stream)
@@ -237,7 +274,7 @@ func registerRoutes(app *okapi.Okapi, h *Handler) {
 
 func runCleanup(cmd *okapicli.Command, cfg Config) error {
 	ctx := context.Background()
-	store, err := openStore(cfg)
+	store, err := openStore(cfg, cfg.AutoMigrate)
 	if err != nil {
 		return err
 	}
@@ -262,10 +299,14 @@ func runCleanup(cmd *okapicli.Command, cfg Config) error {
 			return err
 		}
 	}
+	photos, err := sweepPhotos(ctx, cfg, store, time.Hour, dryRun)
+	if err != nil {
+		return err
+	}
 	remaining, _ := store.Count(ctx)
 	logger.Info("cleanup finished",
 		"purged", purged, "expired", expired, "visitors_pruned", pruned,
-		"remaining", remaining, "dry_run", dryRun)
+		"photos_removed", photos, "remaining", remaining, "dry_run", dryRun)
 	return nil
 }
 
@@ -276,7 +317,7 @@ func runCleanup(cmd *okapicli.Command, cfg Config) error {
 // after a reset, so browsers get a fresh identity on their next request.
 func runReset(cmd *okapicli.Command, cfg Config) error {
 	ctx := context.Background()
-	store, err := openStore(cfg)
+	store, err := openStore(cfg, cfg.AutoMigrate)
 	if err != nil {
 		return err
 	}
@@ -295,9 +336,13 @@ func runReset(cmd *okapicli.Command, cfg Config) error {
 			"visitors", stats.Visitors, "settings", stats.Settings)
 		return nil
 	}
+	photos, err := sweepPhotos(ctx, cfg, store, 0, false)
+	if err != nil {
+		return err
+	}
 	logger.Warn("database reset",
 		"entries", stats.Entries, "reactions", stats.Reactions,
-		"visitors", stats.Visitors, "settings", stats.Settings, "hard", hard)
+		"visitors", stats.Visitors, "settings", stats.Settings, "photos", photos, "hard", hard)
 
 	if cmd.GetBool("reseed") {
 		if err := Seed(ctx, store, cfg.DBDriver); err != nil {
@@ -309,12 +354,19 @@ func runReset(cmd *okapicli.Command, cfg Config) error {
 	return nil
 }
 
-// openStore connects to the database and applies migrations, retrying while
+// openStore connects to the database and, when migrate is set, applies migrations, retrying while
 // the database comes up.
-func openStore(cfg Config) (*Store, error) {
+func openStore(cfg Config, migrate bool) (*Store, error) {
 	store, err := NewStore(cfg.DBDriver, cfg.DatabaseDSN)
 	if err != nil {
 		return nil, err
+	}
+	if !migrate {
+		return store, nil
+	}
+	if cfg.MigrationFail {
+		_ = store.Close()
+		return nil, errors.New("migration failed on purpose (MIGRATION_FAIL=true)")
 	}
 	if err := migrateWithRetry(store, 30, 2*time.Second); err != nil {
 		_ = store.Close()

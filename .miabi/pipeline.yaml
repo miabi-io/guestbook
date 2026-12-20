@@ -4,7 +4,18 @@ metadata: { name: guestbook }
 on:
   push: { branches: [main] }
   #manual: true
+versioning:
+  scheme: semver
+  series: 4.x.x
+  bump: patch
+  bump_from_commits: true      # feat: bumps the minor, a breaking change the major
+  template: "v{version}"
+  floating_tags: [latest, "v{major}"]
 steps:
+  - name: test
+    image: golang:1.26-alpine
+    env: { CGO_ENABLED: "0" }
+    run: "go vet ./... && go test ./..."
   - name: build
     uses: build
     dockerfile: Dockerfile
