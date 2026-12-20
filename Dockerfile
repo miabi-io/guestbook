@@ -20,15 +20,16 @@ RUN CGO_ENABLED=0 go build -trimpath \
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 10001 guestbook && adduser -S -D -H -u 10001 -G guestbook guestbook \
- && mkdir -p /data && chown root:guestbook /data && chmod 775 /data
+ && mkdir -p /data/uploads && chown -R root:guestbook /data && chmod -R 775 /data
 WORKDIR /app
 COPY --from=build /out/guestbook /app/guestbook
 
 VOLUME ["/data"]
 
-ENV PORT=8080 \
-    METRICS_PORT=9090 \
-    DB_PATH=/data/guestbook.db
+# No PORT here: it would hide MIABI_PORT, the primary port Miabi routes to. The app defaults to 8080.
+ENV METRICS_PORT=9090 \
+    DB_PATH=/data/guestbook.db \
+    UPLOADS_DIR=/data/uploads
 EXPOSE 8080 9090
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 CMD ["/app/guestbook", "healthcheck"]

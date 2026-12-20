@@ -1,5 +1,6 @@
 # The guestbook with a managed Postgres, a managed Redis for live updates across replicas, a
-# generated admin token and an hourly cleanup job. Deploy with:
+# generated admin token, a data volume for photos, a moderation worker sharing the wall's stack,
+# migrations before each release and an hourly cleanup job. Deploy with:
 #   miabi apply -f deploy/guestbook.yaml
 apiVersion: miabi.io/v1
 kind: Database
@@ -26,12 +27,30 @@ spec:
   length: 32
 ---
 apiVersion: miabi.io/v1
+kind: Stack
+metadata:
+  name: guestbook
+spec:
+  description: The guestbook wall and its moderation worker
+  env:                       # shared by both apps
+    DATABASE_URL: "{{ .databases.guestbook-db.uri }}"
+    REDIS_URL: "{{ .databases.guestbook-redis.uri }}"
+---
+apiVersion: miabi.io/v1
+kind: Volume
+metadata:
+  name: guestbook-data
+spec:
+  size: 1Gi
+---
+apiVersion: miabi.io/v1
 kind: Application
 metadata:
   name: guestbook
 spec:
+  stack: guestbook
   image: miabi/guestbook
-  tag: "3.3.0"
+  tag: "4.0.0"
   externalLabel: guestbook
   ports:
     - name: http
@@ -40,9 +59,10 @@ spec:
     - name: metrics          # private: scraped from the workspace network, see prometheus.yaml
       container: 9090
   env:
-    DATABASE_URL: "{{ .databases.guestbook-db.uri }}"
-    REDIS_URL: "{{ .databases.guestbook-redis.uri }}"
     ADMIN_TOKEN: "{{ .secrets.guestbook-admin-token }}"
+  mounts:
+    - volume: guestbook-data     # photos, and the SQLite file without Postgres; one node's disk
+      path: /data
   healthcheck:
     type: http
     path: /healthz
@@ -60,6 +80,36 @@ spec:
   resources:
     memory: 256Mi
     cpu: "0.5"
+---
+apiVersion: miabi.io/v1
+kind: Application
+metadata:
+  name: guestbook-moderator
+spec:
+  stack: guestbook
+  image: miabi/guestbook
+  tag: "4.0.0"
+  command: ["worker"]        # no ports: it only talks to Postgres and Redis
+  env:
+    BLOCKED_WORDS: "spam,scam,casino"
+    GUESTBOOK_URL: "{{ .applications.guestbook.public_url }}"   # review links in its logs
+  healthcheck:
+    type: image              # the image's check reads the worker's heartbeat file
+  resources:
+    memory: 64Mi
+    cpu: "0.1"
+---
+apiVersion: miabi.io/v1
+kind: Job
+metadata:
+  name: guestbook-migrate
+spec:
+  app: guestbook
+  command: ["migrate"]
+  runPolicy: beforeRelease        # in each deploy's new image; a failure stops the deploy and the old release keeps serving
+  timeoutSeconds: 120
+  backoffLimit: 1
+  historyLimit: 10
 ---
 apiVersion: miabi.io/v1
 kind: CronJob

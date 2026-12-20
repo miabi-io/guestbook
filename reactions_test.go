@@ -9,7 +9,7 @@ func TestReactions(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	e, err := s.Create(ctx, "ada", "hello miabi", "r1", "")
+	e, err := s.Create(ctx, "ada", "hello miabi", "", "r1", "")
 	if err != nil {
 		t.Fatal(err)
 	}

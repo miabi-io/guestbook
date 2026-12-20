@@ -72,7 +72,7 @@ func (h *Handler) AdminOverview(c *okapi.Context) error {
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not compute stats"})
 	}
-	settings, _ := h.store.Settings(ctx)
+	settings, _ := h.settings(ctx)
 
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
@@ -85,21 +85,23 @@ func (h *Handler) AdminOverview(c *okapi.Context) error {
 		"replicas": h.broker.Replicas(),
 		"debug":    h.debug,
 		"runtime": okapi.M{
-			"app":        h.appName,
-			"version":    h.version,
-			"host":       h.host,
-			"db":         dbDisplayName(h.dbDriver),
-			"broker":     h.broker.Mode(),
-			"redis":      h.broker.RedisStatus(ctx),
-			"healthy":    !h.unhealthy.Load(),
-			"started_at": h.started.UTC().Format(time.RFC3339),
-			"uptime_s":   int64(time.Since(h.started).Seconds()),
-			"requests":   h.requests.Load(),
-			"go":         runtime.Version(),
-			"cpus":       runtime.NumCPU(),
-			"goroutines": runtime.NumGoroutine(),
-			"heap_mb":    float64(mem.HeapAlloc) / (1 << 20),
-			"sys_mb":     float64(mem.Sys) / (1 << 20),
+			"app":          h.appName,
+			"version":      h.version,
+			"host":         h.host,
+			"db":           dbDisplayName(h.dbDriver),
+			"broker":       h.broker.Mode(),
+			"redis":        h.broker.RedisStatus(ctx),
+			"healthy":      !h.unhealthy.Load(),
+			"started_at":   h.started.UTC().Format(time.RFC3339),
+			"uptime_s":     int64(time.Since(h.started).Seconds()),
+			"requests":     h.requests.Load(),
+			"go":           runtime.Version(),
+			"cpus":         runtime.NumCPU(),
+			"goroutines":   runtime.NumGoroutine(),
+			"heap_mb":      float64(mem.HeapAlloc) / (1 << 20),
+			"sys_mb":       float64(mem.Sys) / (1 << 20),
+			"mem_limit_mb": float64(h.memLimit) / (1 << 20),
+			"miabi":        h.miabi,
 		},
 	})
 }
@@ -163,7 +165,7 @@ func (h *Handler) AdminUpdateEntry(c *okapi.Context) error {
 
 // AdminSettings returns the shared wall settings.
 func (h *Handler) AdminSettings(c *okapi.Context) error {
-	st, err := h.store.Settings(c.Request().Context())
+	st, err := h.settings(c.Request().Context())
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not load settings"})
 	}
@@ -192,6 +194,7 @@ func (h *Handler) AdminSaveSettings(c *okapi.Context) error {
 	if err := h.store.SaveSettings(c.Request().Context(), st); err != nil {
 		return c.JSON(http.StatusInternalServerError, okapi.M{"error": "could not save settings"})
 	}
+	st.resolvePhotos()
 	h.broker.Publish(Event{Type: "settings", Settings: &st})
 	return c.OK(st)
 }

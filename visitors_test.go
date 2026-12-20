@@ -59,7 +59,7 @@ func TestVisitorLifecycle(t *testing.T) {
 	}
 
 	// Pruning removes the identity and its reactions.
-	e, _ := s.Create(ctx, "ada", "hello", "r1", "")
+	e, _ := s.Create(ctx, "ada", "hello", "", "r1", "")
 	if _, err := s.React(ctx, uint64(e.ID), "heart", id); err != nil {
 		t.Fatal(err)
 	}
@@ -155,8 +155,8 @@ func TestReset(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 
-	e, _ := s.Create(ctx, "ada", "hello", "r1", "")
-	gone, _ := s.Create(ctx, "gone", "deleted", "r1", "")
+	e, _ := s.Create(ctx, "ada", "hello", "", "r1", "")
+	gone, _ := s.Create(ctx, "gone", "deleted", "", "r1", "")
 	_, _ = s.Delete(ctx, uint64(gone.ID))
 	who, _ := s.CreateVisitor(ctx, NewVisitorID())
 	if _, err := s.React(ctx, uint64(e.ID), "tada", who.ID); err != nil {

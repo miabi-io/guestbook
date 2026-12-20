@@ -18,7 +18,10 @@
       --danger: #f43f5e;
       --warn: #f59e0b;
       --ok: #22c55e;
-      --radius: 16px;
+      --radius: 22px;
+      --surface: #15121f;
+      --surface-border: rgba(255, 255, 255, 0.07);
+      --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 18px 40px -24px rgba(0, 0, 0, 0.8);
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     * { box-sizing: border-box; }
@@ -50,7 +53,7 @@
     .chip b { color: var(--text); font-weight: 600; font-family: var(--mono); font-size: 12px; }
     .ver { font-size: 12.5px; font-weight: 700; color: #fff; padding: 5px 12px; border-radius: 999px; background: var(--accent); }
 
-    .card { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); backdrop-filter: blur(12px); }
+    .card { background: var(--surface); border: 1px solid var(--surface-border); border-radius: var(--radius); box-shadow: var(--card-shadow); }
     .pad { padding: 20px; }
     h2 { font-size: 13px; font-weight: 650; color: var(--muted); margin: 0 0 14px; letter-spacing: 0.06em; text-transform: uppercase; }
     h3 { font-size: 15px; margin: 0 0 6px; }
@@ -179,6 +182,8 @@
       color: white; padding: 11px 18px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     .toast.err { background: var(--danger); }
+    .placement { font-size: 11px; color: var(--muted); white-space: nowrap; margin-top: 2px; }
+    .photo { display: block; margin-top: 8px; max-width: 160px; max-height: 120px; border-radius: 8px; object-fit: cover; }
   </style>
 </head>
 <body>
@@ -285,6 +290,13 @@
               <p class="hint" style="margin:0">Make the wall read-only on every replica. Stored in the database and pushed live to every open tab.</p>
             </div>
             <label class="toggle"><input type="checkbox" id="paused" /><span></span></label>
+          </div>
+          <div class="switch">
+            <div>
+              <h3>Allow photos</h3>
+              <p class="hint" style="margin:0">Let visitors attach a photo to their signature. Photos already on the wall stay.</p>
+            </div>
+            <label class="toggle"><input type="checkbox" id="photos" /><span></span></label>
           </div>
           <label class="field" for="banner">Announcement banner <span id="bannerCount">0 / 200</span></label>
           <div class="field-row">
@@ -409,6 +421,13 @@
       return { ok: res.ok, status: res.status, data };
     }
 
+    function placementLabel(p) {
+      const bits = [];
+      if (p.release) bits.push('r' + esc(p.release));
+      if (p.node) bits.push(esc(p.node));
+      if (p.slot) bits.push('#' + esc(p.slot));
+      return bits.join(' · ') || '–';
+    }
     function hueFor(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
     function setVersion(v) { const el = $('ver'); el.textContent = 'v' + v; el.style.background = `hsl(${hueFor(v)} 70% 52%)`; }
     function ago(iso) {
@@ -473,7 +492,7 @@
         : 'In-process broker: only this replica is visible. Attach Redis (<code>REDIS_URL</code>) to share live updates across replicas.';
       $('replicaRows').innerHTML = replicas.map((r) => `
         <tr class="${r.host === rt.host ? 'me' : ''}">
-          <td class="mono">${esc(r.host)}</td>
+          <td class="mono">${esc(r.host)}${r.release || r.node ? `<div class="placement" title="Miabi release · node · replica slot">${placementLabel(r)}</div>` : ''}</td>
           <td><span class="ver" style="background:hsl(${hueFor(r.version)} 70% 52%);font-size:11px;padding:2px 8px">v${esc(r.version)}</span></td>
           <td>${r.online}</td>
           <td>${r.requests ?? '–'}</td>
@@ -493,8 +512,20 @@
         ['Go', `${esc(rt.go)} · ${rt.cpus} CPU`],
         ['Goroutines', rt.goroutines],
         ['Heap / Sys', `${rt.heap_mb.toFixed(1)} / ${rt.sys_mb.toFixed(1)} MiB`],
+        ['Go memory limit', rt.mem_limit_mb ? `${rt.mem_limit_mb.toFixed(0)} MiB` : 'none'],
         ['Debug endpoints', debug ? 'enabled' : 'disabled'],
       ];
+      const m = rt.miabi || {};
+      const miabiRows = [
+        ['Miabi app', m.MIABI_APP_NAME && `${esc(m.MIABI_APP_NAME)} in ${esc(m.MIABI_WORKSPACE_NAME || '?')}${m.MIABI_STACK ? ' · stack ' + esc(m.MIABI_STACK) : ''}`],
+        ['Release', m.MIABI_RELEASE && `${esc(m.MIABI_RELEASE)}${m.MIABI_VERSION ? ' · v' + esc(m.MIABI_VERSION) : ''}`],
+        ['Source', m.MIABI_COMMIT && `<span class="mono">${esc(m.MIABI_COMMIT.slice(0, 7))}</span>${m.MIABI_BRANCH ? ' on ' + esc(m.MIABI_BRANCH) : ''}`],
+        ['Placement', (m.MIABI_LOCATION || m.MIABI_NODE || m.MIABI_NODE_ID) && placementLabel({ node: m.MIABI_NODE || (m.MIABI_NODE_ID || '').slice(0, 12), slot: m.MIABI_REPLICA }) + (m.MIABI_LOCATION ? ' · ' + esc(m.MIABI_LOCATION) : '')],
+        ['Limits', (m.MIABI_CPU_LIMIT || m.MIABI_MEMORY_LIMIT_MB) && [m.MIABI_CPU_LIMIT && `${esc(m.MIABI_CPU_LIMIT)} CPU`, m.MIABI_MEMORY_LIMIT_MB && `${esc(m.MIABI_MEMORY_LIMIT_MB)} MiB`].filter(Boolean).join(' · ')],
+        ['Public URL', m.MIABI_PUBLIC_URL && `<a href="${esc(m.MIABI_PUBLIC_URL)}">${esc(m.MIABI_PUBLIC_URL)}</a>`],
+        ['Internal URL', m.MIABI_INTERNAL_URL && `<span class="mono">${esc(m.MIABI_INTERNAL_URL)}</span>`],
+      ].filter(([, v]) => v);
+      kv.push(...miabiRows);
       $('runtime').innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 
       $('chaosOff').hidden = debug;
@@ -569,6 +600,7 @@
             <button class="small danger" data-act="delete">Delete</button>
           </div>
           <div class="msg">${esc(e.message)}</div>
+          ${e.photo ? `<a href="/uploads/${encodeURIComponent(e.photo)}" target="_blank" rel="noopener"><img class="photo" src="/uploads/${encodeURIComponent(e.photo)}" alt="Attached photo" loading="lazy"></a>` : ''}
         </div>`;
     }
     $('rows').addEventListener('click', async (ev) => {
@@ -608,16 +640,18 @@
       const r = await req('GET', '/api/admin/settings');
       if (!r.ok) return;
       $('paused').checked = !!r.data.signing_paused;
+      $('photos').checked = r.data.photos !== false;
       $('banner').value = r.data.banner || '';
       $('theme').value = r.data.theme || 'system';
       $('bannerCount').textContent = $('banner').value.length + ' / 200';
     }
     async function saveSettings() {
-      const r = await req('PUT', '/api/admin/settings', { signing_paused: $('paused').checked, banner: $('banner').value, theme: $('theme').value });
+      const r = await req('PUT', '/api/admin/settings', { signing_paused: $('paused').checked, photos: $('photos').checked, banner: $('banner').value, theme: $('theme').value });
       toast(r.ok ? 'Settings saved and broadcast' : ((r.data && r.data.error) || 'Could not save'), !r.ok);
     }
     $('banner').addEventListener('input', (e) => { $('bannerCount').textContent = e.target.value.length + ' / 200'; });
     $('paused').addEventListener('change', saveSettings);
+    $('photos').addEventListener('change', saveSettings);
     $('theme').addEventListener('change', saveSettings);
     $('settingsForm').addEventListener('submit', (e) => { e.preventDefault(); saveSettings(); });
 

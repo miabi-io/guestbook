@@ -55,7 +55,7 @@ func Seed(ctx context.Context, store *Store, driver string) error {
 		}
 		entries := seedEntries(driver)
 		for _, e := range entries {
-			if _, err := tx.Create(ctx, e.Name, e.Message, "seed", ""); err != nil {
+			if _, err := tx.Create(ctx, e.Name, e.Message, "", "seed", ""); err != nil {
 				return err
 			}
 		}
