@@ -38,7 +38,7 @@ docker push <registry>/guestbook:1.0.0 && docker push <registry>/guestbook:2.0.0
 ## 1. Deploy
 
 1. **New application**, from the Git repo (the `.miabi/pipeline.yaml` builds, scans and deploys) or from image `guestbook:1.0.0`.
-2. Port `8080`, plus port `9090` **without** external access: that is the metrics server, used in act 9. **Health check**: HTTP, path `/healthz`. (The default is *none*, and without it act 6 loses its punch.) In a Swarm cluster choose **Image** instead: the image's own check runs `/app/guestbook healthcheck`, because a service probes HTTP with `curl` or `wget`, which the distroless image doesn't have.
+2. Port `8080`, plus port `9090` **without** external access: that is the metrics server, used in act 9. **Health check**: HTTP, path `/healthz`. (The default is *none*, and without it act 6 loses its punch.) In a Swarm cluster choose **Image** instead: the image's own check runs `/app/guestbook healthcheck`.
 3. Add a domain. TLS is issued automatically.
 4. Open the wall. It runs on **SQLite**, as the first seeded signature says.
 

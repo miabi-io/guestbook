@@ -47,7 +47,7 @@ func main() {
 		return runServer(cmd, cfg)
 	}).Int("port", "p", cfg.Port, "HTTP server port")
 
-	// Distroless has no curl or shell, so the image's HEALTHCHECK runs the binary itself.
+	// The binary probes itself so the HEALTHCHECK does not depend on curl or wget in the image.
 	cli.Command("healthcheck", "Probe this container's /healthz and exit non-zero when it is not ready", func(cmd *okapicli.Command) error {
 		return probeHealth(cfg.Port)
 	})

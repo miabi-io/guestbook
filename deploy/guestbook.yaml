@@ -53,6 +53,7 @@ spec:
   #   deployment: { runtime: service, replicas: 3, strategy: rolling }
   #   healthcheck: { type: image }
   security:
+    # runAsUser: "10001"     # the image's non-root guestbook user; root by default for the Shell demo
     noNewPrivileges: true
     capabilities:
       drop: [ALL]
